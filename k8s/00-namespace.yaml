@@ -1,0 +1,9 @@
+# The namespace for the whole app. "restricted" makes Kubernetes refuse any pod that runs as root
+# or asks for extra privileges.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: banking
+  labels:
+    app.kubernetes.io/part-of: banking-checkout
+    pod-security.kubernetes.io/enforce: restricted

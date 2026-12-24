@@ -1,13 +1,17 @@
 # aws-banking-eks-infra
 
-Terraform for an **EKS cluster and an RDS PostgreSQL database** in their own private network. It creates the infrastructure only; you deploy apps, create database schemas and add monitoring yourself.
+Terraform for an **EKS cluster and an RDS PostgreSQL database** in their own private network, plus the files to build and deploy a five-service card checkout app on them **by hand**.
+
+- `terraform/` creates the infrastructure.
+- `app/`, `db/` and `k8s/` hold the app's code, its database setup and its Kubernetes manifests.
+- **[docs/eks-app-deployment-guide.md](docs/eks-app-deployment-guide.md)** walks you through building the image, creating the database and deploying every service yourself.
 
 Built from the module library [bkrrajmali/aws-terraform-modules](https://github.com/bkrrajmali/aws-terraform-modules) at tag `v1.3.0`. Every setting lives in `terraform/terraform.tfvars`.
 
 **Not included:**
-- no applications, Kubernetes manifests or database tables;
+- Terraform deploys no app: you do that by hand with the guide;
 - no monitoring, alerting or tracing: no CloudWatch alarms, dashboards, log groups, SNS topics, Container Insights, X-Ray or RDS Enhanced Monitoring;
-- no container registry (ECR) and no EC2 server.
+- no container registry (you create one in the console, as part of the guide) and no EC2 server.
 
 AWS still publishes the free basic metrics it always does (for example RDS CPU and connections).
 
@@ -91,16 +95,30 @@ scripts/03-connect.sh          # prints the endpoints and how to reach them
 
 `terraform -chdir=terraform output` lists every endpoint and ID: cluster name and endpoint, RDS host, port, database name and secret ARN.
 
-## What to do next (by hand)
+## The app: Kestrel Bank card checkout
 
-A typical lab on top of this:
+Five small Python services, built from one image, each with its own database login and schema:
 
-1. **Database:** `scripts/03-connect.sh psql`, then create an app user, schemas and tables.
-2. **Images:** create an ECR repository (**ECR → Create repository**), then build and push your app images. The nodes can pull from it already.
-3. **Apps:** a namespace, a Secret with the database credentials, Deployments and Services; reach them with `kubectl port-forward`.
-4. **Monitoring:** the CloudWatch Observability add-on (Container Insights), log groups, alarms on RDS metrics, SNS email, dashboards.
+| Service | Does | Database |
+|---|---|---|
+| `gateway` | serves the web page and `/checkout`; calls orders | none |
+| `orders` | loads an order; issues the card and takes payment; calls the three below | `orders` schema, read and write |
+| `customers` | looks up the account holder | `customers` schema, read only |
+| `catalog` | looks up the card product and its fee | `catalog` schema, read only |
+| `inventory` | checks and reserves card stock | `inventory` schema, read and write |
 
-Anything you create by hand (ECR repositories, CloudWatch alarms, dashboards, log groups, SNS topics, add-ons and their IAM roles) is unknown to Terraform. Delete it yourself before destroying, or it keeps costing money and can block the destroy.
+Deploying it by hand, as the guide shows:
+
+1. **Image:** create the ECR repository `banking-eks/app` in the console, `docker build` the `app/` folder, push it.
+2. **Kubernetes basics:** apply `k8s/00-namespace.yaml` and `k8s/01-configmap.yaml`; put the four service passwords in a Secret.
+3. **Database:** start `k8s/02-psql-client.yaml` and run `db/01` … `db/05` through it: schemas, logins, tables, permissions, data.
+4. **Services:** apply `k8s/10-gateway.yaml` … `k8s/14-inventory.yaml`, then `kubectl port-forward svc/gateway 8080:80` and open http://localhost:8080.
+
+Passwords are generated on your PC and go straight into a Kubernetes Secret: they are never in git or on your screen.
+
+**Monitoring** (the CloudWatch Observability add-on, log groups, alarms on RDS metrics, SNS email, dashboards) is up to you on top of this. Every service already writes one JSON log line per event, with a request ID shared by all five.
+
+Anything you create by hand (the `banking` namespace, ECR repositories, CloudWatch alarms, dashboards, log groups, SNS topics, add-ons and their IAM roles) is unknown to Terraform. Delete it yourself before destroying, or it keeps costing money and can block the destroy.
 
 ## Cost
 
@@ -118,10 +136,13 @@ Prices are approximate on-demand rates; check the [AWS Pricing Calculator](https
 ## Destroy
 
 ```bash
+kubectl delete namespace banking     # the app, if you deployed it
 scripts/99-destroy.sh
 ```
 
-This deletes everything Terraform created, including the database (no final snapshot) and its secret, so you can deploy again straight away.
+Delete the ECR repository `banking-eks/app` in the console too: Terraform didn't create it.
+
+`99-destroy.sh` deletes everything Terraform created, including the database (no final snapshot) and its secret, so you can deploy again straight away.
 
 Before you run it, delete from the cluster anything that created AWS resources of its own, such as a Service of type `LoadBalancer` or an Ingress. Their load balancers live in this VPC and block deleting it.
 
@@ -144,6 +165,11 @@ All settings are in `terraform/terraform.tfvars`, grouped as `network`, `eks` an
 aws-banking-eks-infra/
 ├── README.md
 ├── Makefile                   make check | deploy | verify | connect | destroy
+├── docs/
+│   └── eks-app-deployment-guide.md   build, database and deployment, step by step
+├── app/                       the five services: Python code, web page, Dockerfile
+├── db/                        01-schemas-and-users.sql … 05-sample-data.sql
+├── k8s/                       00-namespace.yaml … 14-inventory.yaml
 ├── terraform/
 │   ├── terraform.tfvars       every setting (safe placeholder values)
 │   ├── variables.tf           what each setting means, and its default

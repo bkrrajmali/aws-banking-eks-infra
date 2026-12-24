@@ -1,0 +1,68 @@
+---
+# orders: owns the orders schema; calls customers, catalog and inventory.
+# Replace IMAGE_URI with your image before applying (the guide does it with sed).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  namespace: banking
+  labels: { app: orders, app.kubernetes.io/part-of: banking-checkout }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app: orders }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }   # a new version starts before an old pod stops
+  template:
+    metadata:
+      labels: { app: orders, app.kubernetes.io/part-of: banking-checkout }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:          # spread the two pods over both nodes
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: orders } }
+      containers:
+        - name: orders
+          image: IMAGE_URI
+          ports: [{ name: http, containerPort: 8080 }]
+          envFrom: [{ configMapRef: { name: banking-config } }]
+          env:
+            - { name: APP_SERVICE, value: "orders" }
+            - { name: DB_USER, value: "svc_orders" }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: db-passwords, key: orders } }
+          readinessProbe:                 # no traffic until /healthz answers
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:                  # restarted if /healthz stops answering
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders
+  namespace: banking
+  labels: { app: orders, app.kubernetes.io/part-of: banking-checkout }
+spec:
+  type: ClusterIP                       # private to the cluster
+  selector: { app: orders }
+  ports: [{ name: http, port: 80, targetPort: http }]

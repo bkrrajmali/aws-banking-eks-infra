@@ -9,3 +9,7 @@ crash.log
 # Your personal settings (your IP, your name): put them in a *.auto.tfvars file.
 # terraform.tfvars stays in git with safe placeholder values.
 *.auto.tfvars
+
+# Database passwords you generate for the services (kept in a Kubernetes Secret, never in git)
+db-passwords.env
+*.env
