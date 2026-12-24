@@ -1,0 +1,11 @@
+# Terraform working files and state (state can contain resource details: never commit it)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+.terraform.tfstate.lock.info
+
+# Your personal settings (your IP, your name): put them in a *.auto.tfvars file.
+# terraform.tfvars stays in git with safe placeholder values.
+*.auto.tfvars
