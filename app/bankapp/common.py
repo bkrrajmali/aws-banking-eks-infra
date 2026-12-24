@@ -2,6 +2,7 @@
 
 - JSON logs on stdout, one object per line (kubectl logs shows them)
 - X-Request-ID generated at the edge and passed on every call between services
+- the X-Ray trace id on every log line, when the pod is instrumented for tracing
 - PostgreSQL on RDS with a username and password per service, over verified TLS
 """
 from __future__ import annotations
@@ -25,6 +26,21 @@ request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 
 
 # --------------------------------------------------------------------------- logging
+def _current_trace():
+    """(X-Ray trace id, span id) of the request being handled, when OpenTelemetry
+    instrumentation is active (Application Signals); otherwise (None, None)."""
+    try:
+        from opentelemetry import trace  # only present when the pod is instrumented
+
+        ctx = trace.get_current_span().get_span_context()
+        if ctx and ctx.is_valid:
+            tid = format(ctx.trace_id, "032x")
+            return f"1-{tid[:8]}-{tid[8:]}", format(ctx.span_id, "016x")
+    except Exception:
+        pass
+    return None, None
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload = {
@@ -34,6 +50,10 @@ class JsonFormatter(logging.Formatter):
             "request_id": request_id_var.get(),
             "message": record.getMessage(),
         }
+        trace_id, span_id = _current_trace()
+        if trace_id:  # links this log line to its X-Ray trace
+            payload["trace_id"] = trace_id
+            payload["span_id"] = span_id
         fields = getattr(record, "fields", None)
         if fields:
             payload.update(fields)
