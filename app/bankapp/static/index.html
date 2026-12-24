@@ -30,6 +30,7 @@
   .dot{width:8px;height:8px;border-radius:50%;background:var(--ink-3)}
   .dot.ok{background:var(--ok);box-shadow:0 0 0 4px rgba(30,127,85,.15)} .dot.bad{background:var(--bad);box-shadow:0 0 0 4px rgba(185,58,38,.15)} .dot.warn{background:var(--warn);box-shadow:0 0 0 4px rgba(168,106,18,.15)}
   .pill.demo{background:var(--brass-2);border-color:#EADBB8;color:#7A5B1E}
+  [hidden]{display:none!important}   /* "hidden" must win over .pill and .receipt display rules */
 
   .hero{padding:32px 0 18px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap}
   .hero h1{font-family:var(--serif);font-weight:500;font-size:38px;line-height:1.1;margin:0;letter-spacing:-.02em}
